@@ -123,11 +123,45 @@ else
 fi
 
 # ── 4. 설정 파일 ─────────────────────────────────────────────────────────────
+# 2026-12-07: 교정 주기 기본이 7일 고정이 됨 (명세 9.1.2 · 15장). 이미 있는 설정에서 예전 예시 그대로인 줄만 새 기본으로 바꾸고
+# (바꾸기 전 config.yaml.bak-<시각>), 손으로 고친 값은 그대로 두고 알리기만 한다. 앱 업데이트(OTA)는 설정을 고치지 않으므로
+# 이미 설치한 장비는 이 스크립트를 다시 실행하거나 손으로 고친다.
+CAL_A_OLD='cal_interval_mode: auto    # auto | fixed (fixed 면 아래 cal_interval_d · cal_valid_h 고정)'
+CAL_A_NEW='cal_interval_mode: fixed   # 2026-12-07 기본 7일 고정 (install.sh 가 예전 예시의 auto 를 바꿈) — auto = 1 → 3 → 7일 자동 조정'
+CAL_B1_OLD='cal_interval_d: 3          # 자동 교정 주기 1~7일 (마지막 성공 교정 날짜부터) — 설치 후 첫 몇 주는 1로 계수 변화를 본 뒤 3'
+CAL_B1_NEW='cal_interval_d: 7          # 2026-12-07 기본 7일 고정 (install.sh 가 예전 예시의 3 을 바꿈) — 1~7일 (마지막 성공 교정 날짜부터)'
+CAL_B2_OLD='cal_valid_h: 96            # 마지막 성공 교정 뒤 이 시간이 지나면 교정 만료 (방문 무효) — 주기 + 하루보다 짧으면 앱이 올림'
+CAL_B2_NEW='# cal_valid_h: 96          # 2026-12-07 install.sh 가 주석으로 — 비우면 주기 × 24 + 24 (7일 = 192 h)'
+migrate_cal_interval() {
+  local f="$1" tmp d h auto=0
+  tmp="$(mktemp)"
+  awk -v a="$CAL_A_OLD" -v an="$CAL_A_NEW" -v b1="$CAL_B1_OLD" -v b1n="$CAL_B1_NEW" -v b2="$CAL_B2_OLD" -v b2n="$CAL_B2_NEW" \
+    '$0 == a { print an; next } $0 == b1 { print b1n; next } $0 == b2 { print b2n; next } { print }' "$f" > "$tmp"
+  if ! cmp -s "$f" "$tmp"; then
+    cp -p "$f" "$f.bak-$(date +%Y%m%d-%H%M%S)"
+    cat "$tmp" > "$f"   # 소유자 · 권한은 그대로
+    log "교정 주기: 예전 예시 설정 줄을 7일 고정으로 바꿈 (명세 9.1.2 · 2026-12-07) — 백업 $f.bak-*"
+  fi
+  rm -f "$tmp"
+  grep -qE '^cal_interval_mode:[[:space:]]*auto([[:space:]]|$)' "$f" && auto=1
+  d="$(sed -nE 's/^cal_interval_d:[[:space:]]*([0-9]+).*/\1/p' "$f" | tail -n 1)"
+  h="$(sed -nE 's/^cal_valid_h:[[:space:]]*([0-9]+).*/\1/p' "$f" | tail -n 1)"
+  if (( auto )); then
+    warn "교정 주기가 auto(1 → 3 → 7일 자동 조정) 입니다 — 기본은 7일 고정(2026-12-07). 고정하려면 $f 에서 cal_interval_mode: fixed"
+    return
+  fi
+  [[ -n "$d" && "$d" != 7 ]] && warn "교정 주기가 ${d}일 고정입니다 (cal_interval_d: $d) — 기본은 7일 (2026-12-07)"
+  if [[ -n "$h" ]] && (( h < ${d:-7} * 24 + 24 )); then
+    warn "cal_valid_h: $h 는 교정 주기보다 짧아 앱이 $(( ${d:-7} * 24 + 24 ))시간으로 올리고 설정 경고를 띄웁니다 — 줄을 지우면 주기 × 24 + 24"
+  fi
+  return 0
+}
 if [[ ! -f "$CONF_DIR/config.yaml" ]]; then
   log "설정 파일 생성: $CONF_DIR/config.yaml (config.example.yaml 복사) — device_id · admin_pin · 서버 설정을 고치세요"
   install -m 0640 "$SRC_DIR/config/config.example.yaml" "$CONF_DIR/config.yaml"
 else
   log "설정 파일 유지: $CONF_DIR/config.yaml"
+  migrate_cal_interval "$CONF_DIR/config.yaml"
 fi
 chown "$APP_USER":"$APP_USER" "$CONF_DIR/config.yaml"
 chmod 0640 "$CONF_DIR/config.yaml"   # 관리자 PIN 이 들어간다 — 앱 사용자만 읽기

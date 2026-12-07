@@ -3,7 +3,7 @@
 #   /dev/mtx-modbus  FUS-1T (RS-485 버스 #1) · GMP252 · EE650 · 센서노드 · 펌프 속도 컨트롤러 (9600 8N1)
 #   /dev/mtx-iontec  FUS-1T (아이온텍 공용) · IOC-100 + BPC-100 (9600 8N1, 장치유형으로 구분)
 #   /dev/mtx-ch4     Axetris LGD Compact Ultra 정품 M8–USB-C 케이블 (RPi5 USB-A 직결, 허브 거치지 않음 · 9600 8N1)
-#   /dev/mtx-flow    FUS-1T #4 (시료 유량계 Siargo MF4003 전용) · 38400 · 보낼 때 MARK 패리티 (16.7)
+#   /dev/mtx-flow    FUS-1T #4 (시료 유량계 MF4003 전용) · 38400 · 프로토콜은 config.yaml의 flow_protocol (16.7)
 #
 # ttyUSB 번호는 재부팅마다 바뀐다. 'methanics-list-serial' 로 실제 컨버터의 serial / ID_PATH 를 확인해
 # 아래 자리표시자(<...>)를 채우고 앞의 # 을 지운다. 쓰지 않는 블록은 그대로 둔다.
