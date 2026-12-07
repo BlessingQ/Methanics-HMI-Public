@@ -93,14 +93,15 @@ canB_co2_ppm: 5000         # 캔 B (SV1) CO₂ — 3,000~7,000
 canA_co2_ppm: 0            # 성적서의 불순물: 캔 A 의 CO₂ (없으면 0)
 canB_ch4_ppm: 0            # 성적서의 불순물: 캔 B 의 CH₄ (없으면 0)
 cal_time: "02:00"          # 자동 교정 시각 (현지 시각)
-# 교정 주기 자동 조정 (9.1.2 · 2026-11-20): 1 → 3 → 7일 — 같은 주기에서 연속 3회 · 계수 변화 2 % 이하면 늘리고,
-# 2~5 % 면 한 단계 줄이고, 실패 · [캔 교체] · [주기 초기화] 면 1일. 만료는 주기 × 24 + 24 시간 (앱이 맞춤)
-cal_interval_mode: auto    # auto | fixed (fixed 면 아래 cal_interval_d · cal_valid_h 고정)
-# cal_interval_steps: [1, 3, 7]
+# 교정 주기 (9.1.2 · 2026-12-07 「1주일에 한 번씩만 해도 충분」): 기본 7일 고정 — 마지막 성공 교정 날짜부터 7일째 cal_time.
+# 실패 · [캔 교체] 가 있어도 주기는 그대로 (실패면 1시간 뒤 한 번만 재교정). 워밍업 뒤 첫 교정(AUTOCAL)은 그대로.
+# 교정가스 캔(34 L) 하나로 교정 약 9회 — 주 1회면 약 2개월에 한 번 바꿈
+cal_interval_mode: fixed   # fixed | auto (auto = 1 → 3 → 7일 자동 조정: 연속 3회 · 계수 변화 2 % 이하면 늘리고, 실패 · [캔 교체] 면 1일)
+cal_interval_d: 7          # fixed 일 때 — 1~7일 (마지막 성공 교정 날짜부터)
+# cal_valid_h: 192         # 비우면 주기 × 24 + 24 (7일 = 192 h) — 그보다 짧게 적으면 앱이 올리고 설정 경고
+# cal_interval_steps: [1, 3, 7]   # auto 일 때만
 # cal_stable_n: 3
 # cal_stable_pct: 2
-# cal_interval_d: 3        # fixed 일 때만 — 1~7일 (마지막 성공 교정 날짜부터)
-# cal_valid_h: 96          # fixed 일 때만 — 주기 + 하루보다 짧으면 앱이 올림
 cal_gas_s: 90              # 캔 B · 캔 A 각각 주입
 cal_pause_s: 60            # 캔 사이 대기
 cal_purge_s: 60            # 마지막 퍼지
@@ -139,6 +140,8 @@ box_heat_off_C: 15
 # 샘플 펌프 (JPF4816 · 16.3.4) — 듀티 · 기준 회전수는 화면 「수동 제어 → 펌프 속도」에서 저장한 값(데이터 폴더 pump.json)이 먼저
 pump_duty_pct: 100         # 10~100 % — 시운전 때 유량계로 교정 중 0.5~1 L/min 이 되게 정함 (측정 · 교정 공통)
 pump_fg_ppr: 3             # 펌프 1회전 FG 펄스 (BAP-2445 = 3)
+pump_start_grace_s: 5      # 출력 2 ON 뒤 이 초 동안 PUMP_STOP · SENSOR_COMM_PUMP 를 보지 않음 — JPF4816 24V 가 출력 2 뒤라
+                           # 켤 때마다 새로 켜짐 (2026-12-07). 입고 때 첫 응답 · 회전 안정이 더 걸리면 늘림 (1~60)
 # 시료 유량계 (16.7 · 2026-11-19)
 sample_flow_low_lpm: 0.4   # 펌프를 켠 채 이 아래 sample_flow_low_s → SAMPLE_FLOW_LOW (방문 무효)
 sample_flow_low_s: 30      # 5~300 (밖이면 30)
