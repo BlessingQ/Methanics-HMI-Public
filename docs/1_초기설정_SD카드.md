@@ -104,7 +104,7 @@ USB 변환기 번호(`/dev/ttyUSB0~`)는 재부팅마다 바뀝니다. 앱이 �
 |---|---|
 | Modbus 센서 | FUS-1T (RS-485 버스 #1) — GMP252(240) · EE650(65) · 센서노드(1) · 펌프 속도 컨트롤러(30) · CO₂ 압력 센서 P1 SSG-C(31 — 출하 1 → 앞면 키로 `Addr` 31 · `Unit` kPa), 9600 8N1 |
 | IOC-100 · BPC-100 (공용) | FUS-1T — 한 회선 9600 (장치유형으로 구분) |
-| CH₄ 센서 | Axetris LGD Compact Ultra 정품 M8–USB-C 케이블 → USB-C→A 젠더 → RPi5 USB 직결, 9600 8N1 (센서가 스스로 보냄) |
+| CH₄ 센서 | Axetris LGD Compact Ultra 정품 M8–USB-C 케이블 → USB-C→A 젠더 → RPi5 USB 직결, 9600 8N1 (센서가 스스로 보냄) — 입고 확인 절차는 [2_CH4_센서_입고확인.md](2_CH4_센서_입고확인.md) |
 | 시료 유량계 MF4003 | `flow_bus: modbus`면 FUS-1T #1 공용 Modbus RTU, 9600 8N1, 주소 기본값 32. 전용 회선은 `flow_bus: dedicated`에서 주소 1의 Modbus 또는 Siargo 프레임을 사용. |
 
 MF4003을 버스 #1에 넣기 전에 본체 메뉴 `3.`에서 주소 `32`, 메뉴 `9.`에서 `96`(9600 bps)을 지정합니다. 기존 주소는 센서노드 `1`, 펌프 `30`, P1 `31`, 풍속 `65`, CO₂ `240`입니다. [Siargo MF4000 메뉴 흐름도](https://siargo.vn/wp-content/uploads/2025/11/Siargo-MEMS-mass-flow-meter-MF4000-series_VD001.pdf#page=14)
