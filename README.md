@@ -2,9 +2,10 @@
 
 ㈜아이온텍 **Methanics(메타닉스) CH₄ 측정 급이기**의 터치 화면 · 장치 제어 앱을 **Raspberry Pi 5**에 설치하고, 자동으로 시작하고, 원격으로 업데이트하는 저장소입니다.
 
-> 이 저장소에는 **설치 스크립트와 빌드된 앱 패키지(Releases)만** 있습니다. 앱 소스 코드는 들어 있지 않습니다.
+> 이 저장소에는 **설치 스크립트 · PC 용 데이터 받기 프로그램(`tools/`)과 빌드된 앱 패키지(Releases)만** 있습니다. 앱 소스 코드는 들어 있지 않습니다.
 
 처음 설치하는 장비는 **[초기 설정 안내서 (SD 카드)](docs/1_초기설정_SD카드.md)** 를 순서대로 따라 하세요.
+측정 데이터를 같은 망의 PC 로 받으려면 **[로컬 데이터 받기 안내서](docs/3_로컬_데이터_받기_PC.md)** 를 보세요.
 
 ## 1. 대상 환경
 
@@ -76,6 +77,7 @@ sudo ./install.sh --user $USER
 | 포트 | `ports.modbus` · `iontec` · `ch4` (CH₄ Axetris USB 직결 · 9600) | 보통은 고치지 않음 — 화면 「통신 포트」에서 지정한 것이 먼저. 번호 경로(`/dev/ttyUSB0`)를 적으면 처음 기동 때 시리얼 경로로 바꿔 기억 |
 | 업데이트 | `update.repo` · `channel` · `auto` · `check_interval_h` | 기본 이 저장소 · stable · **수동** · 6시간 |
 | 관제 서버 | `iot.enabled` · `iot.server_url` · `iot.upload` | 기본 켬 · `wss://iot.ionteclab.com/ws/device` · 1분 평균 측정 기록 업로드 켬 |
+| 로컬 데이터 | `local_data.port` · `local_data.auto_off_min` | 같은 망의 PC 가 데이터를 받아 가는 포트(기본 8787) · 임시 받기가 저절로 꺼지는 시간(기본 60분). 켜기 · 끄기 · 키는 화면 [기록] → [데이터 제공] — [안내서](docs/3_로컬_데이터_받기_PC.md) |
 | CO₂ Recovery | `site_alt_m` · `recovery_*` · `kcheck_s` · `addresses.p1` | **설치 고도 `site_alt_m` 을 넣어야 함**(비우면 Recovery 안 함) · 기본 30일마다 03:00 · `recovery_k_verified: false` 면 결과만 기록하고 FF 는 그대로 · P1 압력 센서 SSG-C 주소 31 (앞면 키로 맞춤) |
 
 측정 · 교정 파라미터(명세 15장)는 예시 파일의 주석을 보세요.
@@ -150,6 +152,10 @@ bootstrap.sh                 curl 한 줄 설치 진입점
 install.sh                   설치 스크립트
 uninstall.sh                 제거
 docs/1_초기설정_SD카드.md     처음 설치 안내서 (SD 카드에 OS → 앱 설치 → 현장 설정 → 예비 카드)
+docs/3_로컬_데이터_받기_PC.md 같은 망의 PC 로 측정 데이터 받기 (HTTP API · 자동 받기 · 웹훅 · 합치기)
+tools/
+  methanics_pull.py            PC 에서 돌리는 받기 프로그램 (파이썬 3.8 이상 · 추가 패키지 없음)
+  test_methanics_pull.py       위 프로그램의 시험 (가짜 장비 서버)
 scripts/
   methanics-fetch-release.sh   Releases 다운로드 · sha256 검증 · 설치
   methanics-apply-update.sh    current 링크 교체 · 재시작 · 헬스 대기 · 실패 시 롤백
