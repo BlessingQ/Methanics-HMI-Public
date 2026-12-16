@@ -86,7 +86,7 @@ systemctl --user restart methanics-hmi      # 저장 뒤 앱 다시 시작
 | `canA_ch4_ppm` · `canB_co2_ppm` | 교정가스 캔 성적서 값 (기본 500 · 5,000). 성적서에 불순물이 있으면 `canA_co2_ppm` · `canB_ch4_ppm` |
 | `cal_interval_mode` · `cal_interval_d` | 교정 주기 — 기본 `fixed` · `7`(마지막 성공 교정부터 7일째 02:00 · 2026-12-07). `auto` 로 바꾸면 1 → 3 → 7일 자동 조정. 이미 설치한 장비는 `install.sh` 를 다시 실행하면 예전 예시 그대로인 줄만 7일 고정으로 바꿉니다(손으로 고친 값은 경고만) |
 | `site_alt_m` | **설치 고도 m** (예 1900) — CO₂ Recovery 대기압 계산. 비우면 Recovery 를 하지 않음 |
-| `recovery_k` · `recovery_k_verified` | 오리피스 계수 — 공장 「오리피스 k 확인」 값. 확인 전에는 `false` 그대로 (결과만 기록 · FF 안 바꿈) |
+| `recovery_k` · `recovery_k_verified` | 오리피스 계수. 공장에서 정상 운전 또는 고장 상태일 때 **수동 제어 → [출력] → [수동 모드]**를 눌러 확인한 뒤 **[오리피스 k 확인]**을 엽니다. 정비 중에는 **[수동 모드로]**를 누릅니다. 확인 전에는 `false` 그대로 (결과만 기록 · FF 안 바꿈) |
 | `iot.enabled` · `iot.upload` | `true` — 관제 서버 연결 · 측정 기록 업로드 (대시보드에서 승인 필요, 키 발급 없음) |
 
 ### 5-2. 통신 포트 지정 (USB 변환기 고르기)
