@@ -137,13 +137,13 @@ high_ch4_ppm: 4000         # 안전 · 센서 이상 (Axetris 측정 범위 0~40
 high_ch4_s: 120
 box_heat_on_C: 5
 box_heat_off_C: 15
-# 샘플 펌프 (JPF4816 · 16.3.4) — 듀티 · 기준 회전수는 화면 「수동 제어 → 펌프 속도」에서 저장한 값(데이터 폴더 pump.json)이 먼저
+# 샘플 펌프 (JPF4816 · 16.3.4) — 듀티 · 기준 회전수는 화면 「수동 제어 → 펌프 유량」에서 저장한 값(데이터 폴더 pump.json)이 먼저
 pump_duty_pct: 100         # 10~100 % — 시운전 때 펌프 전체가 약 1 L/min 이 되게 정함 (버리는 쪽을 잠그면 유량계가 전체를 잼 · 측정 · 교정 공통)
 pump_fg_ppr: 3             # 펌프 1회전 FG 펄스 (BAP-2445 = 3)
 pump_start_grace_s: 5      # 출력 2 ON 뒤 이 초 동안 PUMP_STOP · SENSOR_COMM_PUMP 를 보지 않음 — JPF4816 24V 가 출력 2 뒤라
                            # 켤 때마다 새로 켜짐 (2026-12-07). 입고 때 첫 응답 · 회전 안정이 더 걸리면 늘림 (1~60)
 # 시료 유량계 (16.7 · 2026-11-19)
-sample_flow_target_lpm: 0.2 # 센서 쪽 시료 유량 목표 0.15~3 — 펌프 뒤 분기의 니들밸브로 맞춤. 아래 두 기준은 # 로 막아 두면 이 값의 40 % · 30 %(0.1 아래로는 안 내림)
+sample_flow_target_lpm: 0.2 # 센서 쪽 시료 유량 목표 0.15~3 — 펌프 뒤 분기의 니들밸브로 맞춤. 화면에서 저장한 값(pump.json)이 먼저. 아래 두 기준은 # 로 막아 두면 이 값의 40 % · 30 %(0.1 아래로는 안 내림)
 # sample_flow_low_lpm: 0.1 # 펌프를 켠 채 이 아래 sample_flow_low_s → SAMPLE_FLOW_LOW (방문 무효)
 sample_flow_low_s: 30      # 5~300 (밖이면 30)
 # cal_flow_min_lpm: 0.1    # 교정 주입 마지막 cal_avg_s 평균이 이 아래 → CAL_GAS_LOW · 교정 중단
