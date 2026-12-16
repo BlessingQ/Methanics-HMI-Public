@@ -116,6 +116,9 @@ class FakeDevice:
         self.blocked = False
         self.busy_once = set()  # 이 경로는 한 번 503 busy
         self.corrupt = collections.Counter()  # 날 → 남은 「틀린 SHA」 횟수
+        self.device_id = DEVICE
+        self.photo_error = {}  # 사진 이름 → HTTP 상태 (목록에는 있는데 못 주는 사진)
+        self.dictionary_name = "데이터사전_v1.md"
         self.days = collections.OrderedDict()
         self.photos = {}  # 날 → [{name, data, rep, on_device}]
         self.requests = []
@@ -224,7 +227,7 @@ class FakeDevice:
 
         if path == "/api/v1/info":
             return self._json(h, 200, {
-                "format": "methanics-export", "api": 1, "device_id": DEVICE, "site_id": "SITE-1", "app_version": "0.4.0",
+                "format": "methanics-export", "api": 1, "device_id": self.device_id, "site_id": "SITE-1", "app_version": "0.4.0",
                 "export_schema": "1.0", "timezone": "Asia/Bishkek", "utc_offset_min": 360, "device_utc_ms": int(time.time() * 1000),
                 "time_synced": True, "mode": "always_on" if auth == "key" else "temporary", "auth": auth,
                 "key_name": "test" if auth == "key" else None, "auto_off_utc_ms": None,
@@ -278,7 +281,7 @@ class FakeDevice:
             })
         if path == "/api/v1/dictionary":
             return self._file(h, self.dictionary, {
-                "Content-Disposition": "inline; filename=\"data_dictionary_v1.md\"; filename*=UTF-8''%s" % urllib.parse.quote("데이터사전_v1.md"),
+                "Content-Disposition": "inline; filename=\"data_dictionary_v1.md\"; filename*=UTF-8''%s" % urllib.parse.quote(self.dictionary_name),
             }, ctype="text/markdown; charset=utf-8", gz_ok=False)
         m = re.match(r"^/api/v1/photos/(\d{4}-\d{2}-\d{2})$", path)
         if m:
@@ -296,6 +299,8 @@ class FakeDevice:
             return self._json(h, 200, {"day": day, "count": len(lst), "photos": lst})
         m = re.match(r"^/api/v1/photos/(\d{4}-\d{2}-\d{2})/([^/]+)$", path)
         if m:
+            if m.group(2) in self.photo_error:
+                return self._json(h, self.photo_error[m.group(2)], {"error": "no_photo" if self.photo_error[m.group(2)] == 404 else "internal"})
             for p in self.photos.get(m.group(1), []):
                 if p["name"] == m.group(2) and p.get("on_device", True):
                     return self._file(h, p["data"], {"Content-Disposition": 'inline; filename="%s"' % p["name"]}, ctype="image/jpeg", gz_ok=False)
@@ -564,6 +569,77 @@ class PullTest(Base):
         self.assertEqual(code, 0, out + err)
         self.assertEqual([r for r in self.dev.requests if re.match(r"^/api/v1/photos/[\d-]+/", r[1])], [])
 
+    def test_photo_failure_is_retried_for_every_day(self):
+        days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+        for i, day in enumerate(days):
+            self.dev.set_day(day, "v%d" % i, photos=[{"name": "P%d.jpg" % i, "data": jpg(300, i), "rep": True}])
+        self.dev.photo_error["P0.jpg"] = 500
+        code, out, err = self.pull("--no-records")
+        self.assertEqual(code, mp.EXIT_FAIL, out + err)
+        self.assertEqual(len(self.dev.day_requests()), 4, "사진이 안 돼도 하루 파일은 모두 받는다")
+        self.assertEqual(self.manifest()["photos_pending"], days)
+        # 사진을 안 받는 실행은 남은 날을 건드리지 않는다
+        self.assertEqual(self.pull("--no-records", "--photos", "none")[0], 0)
+        self.assertEqual(self.manifest()["photos_pending"], days)
+        # 장비가 나아지면 마지막 날의 전날이 아니라 남은 첫 날부터 채운다
+        self.dev.photo_error.clear()
+        code, out, err = self.pull("--no-records")
+        self.assertEqual(code, 0, out + err)
+        for i, day in enumerate(days):
+            self.assertTrue(os.path.isfile(os.path.join(self.root, "photos", day, "P%d.jpg" % i)), day)
+        self.assertNotIn("photos_pending", self.manifest())
+        self.assertEqual(mp.Manifest.load(os.path.join(self.root, "manifest.json")).auto_since(), "2026-12-03")
+
+    def test_photo_deleted_after_listing_does_not_block(self):
+        self.dev.set_day("2026-12-01", "v1", photos=[
+            {"name": "A.jpg", "data": jpg(300, 1), "rep": True}, {"name": "B.jpg", "data": jpg(300, 2), "rep": True}])
+        self.dev.photo_error["A.jpg"] = 404
+        code, out, err = self.pull("--no-records")
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "photos", "2026-12-01", "B.jpg")))
+        self.assertIn("장비에 없는 사진 1", out)
+        self.assertNotIn("photos_pending", self.manifest())
+
+    def test_pending_photo_day_gone_from_device_is_dropped(self):
+        self.dev.set_day("2026-12-01", "v1", photos=[{"name": "A.jpg", "data": jpg(300, 1), "rep": True}])
+        self.dev.set_day("2026-12-02", "v2")
+        self.dev.photo_error["A.jpg"] = 500
+        self.assertEqual(self.pull("--no-records")[0], mp.EXIT_FAIL)
+        self.assertIn("2026-12-01", self.manifest()["photos_pending"])
+        del self.dev.days["2026-12-01"]
+        self.assertEqual(self.pull("--no-records")[0], 0)
+        self.assertNotIn("photos_pending", self.manifest())
+
+    def test_other_device_with_same_folder_name_is_refused(self):
+        self.dev.device_id = "farm A"
+        self.dev.set_day("2026-12-01", "v1")
+        self.assertEqual(self.pull("--no-records")[0], 0)
+        root = os.path.join(self.out, "METHANICS", "farm_A")
+        day = os.path.join(root, "days", "2026-12", "%s_2026-12-01_x1.sqlite" % DEVICE)
+        with open(day, "rb") as f:
+            before = f.read()
+        self.dev.device_id = "farm_A"  # 폴더 이름이 같아지는 다른 장비
+        self.dev.set_day("2026-12-01", "other")
+        self.dev.requests.clear()
+        code, out, err = self.pull("--no-records")
+        self.assertEqual(code, mp.EXIT_USAGE, out + err)
+        self.assertIn("다른 장비(farm A)", out + err)
+        self.assertEqual(self.dev.day_requests(), [])
+        with open(day, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_dictionary_name_is_whitelisted(self):
+        self.dev.set_day("2026-12-01", "v1")
+        for name in ("C:evil.md", "데이터사전_v1.md:x.md", "../x.md", "a\\b.md", "note.md"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.out, ignore_errors=True)
+                self.dev.dictionary_name = name
+                self.assertEqual(self.pull("--no-records")[0], 0)
+                md = [f["path"] for f in self.manifest()["files"] if f["path"].endswith(".md")]
+                self.assertEqual(md, ["데이터사전_v1.md"])
+                self.assertEqual([f for f in os.listdir(self.root) if f.endswith(".md")], ["데이터사전_v1.md"])
+        self.assertFalse(os.path.exists("evil.md"))
+
     def test_smaller_file_after_retention_keeps_pc_copy(self):
         self.dev.set_day("2026-12-01", "v1a")  # 1초 값 5줄
         code, out, err = self.pull("--photos", "none", "--no-records")
@@ -699,12 +775,41 @@ class WebhookTest(Base):
         self.assertTrue(puller.wait_idle(10))
         self.assertEqual(len(puller.results), n)
         # visit.closed 는 기록만
-        visit = {"device_id": DEVICE, "record_key": "MTX-0001-20261203T010000-1", "day": "2026-12-03", "valid": True, "ch4_g_d": 250.1}
+        visit = {"device_id": DEVICE, "record_key": "MTX-0001-20261203T010000-1", "day": "2026-12-03", "valid": True, "ch4_g_d": 250.1,
+                 "event": "visit.closed", "delivery_id": "d2"}
         self.assertEqual(self.post(listener, visit, secret=secret, event="visit.closed", delivery="d2"), 200)
         self.assertTrue(wait_for(lambda: "방문 끝" in log.text()), log.text())
         self.assertTrue(puller.wait_idle(10))
         self.assertEqual(len(puller.results), n)
         self.assertIn("방문 끝 MTX-0001-20261203T010000-1", log.text())
+
+    def test_unsigned_headers_are_not_trusted(self):
+        self.standard_days()
+        listener, puller, log = self.make_listener("s")
+        ping = {"device_id": DEVICE, "event": "ping", "delivery_id": "p1"}
+        # 서명은 맞지만 머리글만 바꿔 다시 보낸 것 — 본문의 event · delivery_id 로 본다
+        self.assertEqual(self.post(listener, ping, secret="s", event="day.complete", delivery="x1"), 200)
+        self.assertEqual(self.post(listener, ping, secret="s", event="day.complete", delivery="x2"), 200)
+        self.assertTrue(wait_for(lambda: "이미 받은 알림" in log.text()), log.text())
+        self.assertTrue(puller.wait_idle(10))
+        self.assertEqual(puller.results, [])
+        # 본문에 공통 필드가 없으면 받지 않는다
+        self.assertEqual(self.post(listener, {"device_id": DEVICE}, secret="s"), 400)
+
+    def test_secret_is_never_written_to_log_file(self):
+        url = "http://127.0.0.1:9/methanics"
+        base = ("register-webhook", "--host", "127.0.0.1", "--port", str(self.dev.port), "--key", KEY, "--url", url)
+        for extra in ((), ("--quiet",), ("--secret-file", os.path.join(self.tmp, "s.txt"))):
+            with self.subTest(extra=extra):
+                path = os.path.join(self.tmp, "run.log")
+                code, out, err = self.run_cli(*base, "--log", path, *extra)
+                self.assertEqual(code, 0, out + err)
+                self.assertIn(self.dev.secret, out)
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                self.assertIn("웹훅을 등록했습니다", text)
+                self.assertNotIn(self.dev.secret, text)
+                self.assertNotIn(KEY, text)
 
     def test_signature_function_matches_device_format(self):
         body = b'{"event":"ping"}'

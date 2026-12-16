@@ -60,6 +60,7 @@ _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PHOTO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.jpg$")
 _DAY_FILE_RE = re.compile(r"^(?P<dev>.+)_(?P<day>\d{4}-\d{2}-\d{2})_x(?P<x>\d+)\.sqlite$")
+_DICT_RE = re.compile(r"^데이터사전_v\d{1,4}\.md$")
 _CHUNK = 256 * 1024
 
 # 시험에서 바꿔 끼운다 (기다리지 않게).
@@ -91,6 +92,12 @@ class Log:
 
     def error(self, msg):
         self(msg, err=True)
+
+    def secret(self, msg):
+        """비밀값이 든 줄 — 화면에만 (--quiet 여도 보임). 기록 파일(--log)에는 쓰지 않는다."""
+        with self._lock:
+            self._clear()
+            print(msg, flush=True)
 
     def progress(self, msg):
         if not self._tty or self.quiet:
@@ -417,6 +424,13 @@ def _parse_iso(text):
         return None
 
 
+def _is_day(text):
+    try:
+        return bool(_DAY_RE.match(text)) and dt.date.fromisoformat(text) is not None
+    except ValueError:
+        return False
+
+
 class Manifest:
     """manifest.json — 앱 ExportManifest 와 같은 JSON (키 순서 · 들여쓰기 2 · 파일은 경로 순 · 없는 값은 뺌)."""
 
@@ -425,6 +439,7 @@ class Manifest:
     def __init__(self):
         self.header = {}
         self.files = {}
+        self.photos_pending = set()  # 하루 파일은 받았지만 사진을 다 받지 못한 날 — 다음 받기가 다시 본다 (앱은 이 키를 쓰지 않음)
 
     @classmethod
     def load(cls, path, log=None):
@@ -471,6 +486,9 @@ class Manifest:
             if f.get("complete") is not None and not isinstance(f.get("complete"), bool):
                 raise ValueError("file complete")
             self.files[p] = {k: f.get(k) for k in self.FILE_KEYS}
+        pending = j.get("photos_pending")
+        if isinstance(pending, list):
+            self.photos_pending = {d for d in pending if isinstance(d, str) and _is_day(d)}
 
     def set_file(self, path, nbytes, sha256=None, day=None, day_version=None, complete=None):
         self.files[path] = {"path": path, "bytes": nbytes, "sha256": sha256, "day": day, "day_version": day_version, "complete": complete}
@@ -478,14 +496,16 @@ class Manifest:
     def day_entries(self):
         return [f for f in self.files.values() if f.get("day")]
 
-    def auto_since(self):
-        """마지막으로 받은 날의 전날 (마감 전에 받은 날이 더 이르면 그날) — 받은 날이 없으면 None (처음부터)."""
+    def auto_since(self, photos=True):
+        """마지막으로 받은 날의 전날 (마감 전에 받은 날 · [photos] 면 사진이 남은 날이 더 이르면 그날) — 받은 날이 없으면 None (처음부터)."""
         days = self.day_entries()
         if not days:
             return None
         last = max(f["day"] for f in days)
         since = dt.date.fromisoformat(last) - dt.timedelta(days=1)
         open_days = [f["day"] for f in days if f.get("complete") is False]
+        if photos:
+            open_days += self.photos_pending
         if open_days:
             since = min(since, dt.date.fromisoformat(min(open_days)))
         return since.isoformat()
@@ -500,6 +520,8 @@ class Manifest:
         out["timezone"] = info.get("timezone") or ""
         out["updated_utc"] = _iso_now()
         out["channel"] = "http"
+        if self.photos_pending:
+            out["photos_pending"] = sorted(self.photos_pending)
         out["files"] = [
             collections.OrderedDict((k, f[k]) for k in self.FILE_KEYS if f.get(k) is not None)
             for f in sorted(self.files.values(), key=lambda f: f["path"])
@@ -732,12 +754,18 @@ def pull(dev, out, photos="rep", since=None, force_days=(), records=True, dictio
 
     mpath = os.path.join(root, MANIFEST)
     manifest = Manifest.load(mpath, log)
+    had = manifest.header.get("device_id")
+    if had is not None and had != device_id:
+        # 폴더 이름에 못 쓰는 글자는 _ 로 바뀌어 다른 장비 ID 가 같은 폴더가 될 수 있다 (「농장 A」 · 「농장_A」)
+        raise PullError(
+            "이 폴더는 다른 장비(%s)의 자료입니다 — 지금 장비는 %s 입니다. 덮어쓰지 않게 멈춥니다. --out 을 다른 폴더로 하거나 장비 ID 를 바꾸세요: %s"
+            % (had or "ID 없음", device_id or "ID 없음", root), EXIT_USAGE)
     prev_app = manifest.header.get("app_version")  # 저장하면 바뀌므로 먼저 (데이터 사전을 다시 받을지)
     if manifest.header.get("export_schema") not in (None, major):
         log("  주의: 내보내기 스키마 판이 %s → %s 로 바뀌었습니다 (파일 이름 _x%d). merge 는 --schema 로 고르세요."
             % (manifest.header.get("export_schema"), major, major))
     if since is None:
-        since = manifest.auto_since()
+        since = manifest.auto_since(photos=photos != "none")
     q = "?since=" + since if since else ""
     listing = dev.json("/api/v1/days" + q, timeout=max(dev.timeout, 600))
     days = [d for d in (listing.get("days") or []) if isinstance(d, dict) and _DAY_RE.match(str(d.get("day", "")))]
@@ -800,6 +828,8 @@ def pull(dev, out, photos="rep", since=None, force_days=(), records=True, dictio
                 res.days_new += 1
                 res.days_bytes += r["bytes"]
                 log("  %s  받음 %s · %.1f s · %s" % (label, _size(r["bytes"]), r["seconds"], "마감" if complete else "아직 쌓이는 중"))
+            if photos != "none" and d.get("photos") != 0:
+                manifest.photos_pending.add(day)  # 사진까지 받으면 지운다 — 그 전에 끊겨도 다음 받기가 이 날을 다시 본다
             manifest.save(mpath, info)
             done_days.append(d)
         except PullError as e:
@@ -815,16 +845,21 @@ def pull(dev, out, photos="rep", since=None, force_days=(), records=True, dictio
 
     if photos != "none":
         for d in done_days:
-            if d.get("photos") == 0:
-                continue
-            try:
-                _sync_photos(dev, root, d["day"], photos, manifest, res, log)
-            except PullError as e:
-                res.fail("사진 %s" % d["day"], e)
-                log.error("  사진 %s 실패 — %s" % (d["day"], e.message))
-                if e.code == EXIT_AUTH:
-                    raise
-                break
+            if d.get("photos") != 0:
+                try:
+                    _sync_photos(dev, root, d["day"], photos, manifest, res, log)
+                except PullError as e:
+                    manifest.photos_pending.add(d["day"])
+                    manifest.save(mpath, info)
+                    res.fail("사진 %s" % d["day"], e)
+                    log.error("  사진 %s 실패 — %s" % (d["day"], e.message))
+                    if e.code == EXIT_AUTH:
+                        raise
+                    log("  남은 사진은 다음 받기에서 이어 받습니다.")
+                    break
+            manifest.photos_pending.discard(d["day"])
+        # 물은 범위인데 장비 목록에 없는 날은 장비가 이미 지운 날 — 더 기다리지 않는다
+        manifest.photos_pending = {p for p in manifest.photos_pending if p in listed or (since and p < since)}
         manifest.save(mpath, info)
 
     if records:
@@ -880,7 +915,13 @@ def _sync_photos(dev, root, day, mode, manifest, res, log):
             res.photos_gone += 1
             continue
         path = "/api/v1/photos/%s/%s" % (day, urllib.parse.quote(name))
-        r = download(dev, path, dest, log, name, expect_sha=False, expect_bytes=size if isinstance(size, int) else None)
+        try:
+            r = download(dev, path, dest, log, name, expect_sha=False, expect_bytes=size if isinstance(size, int) else None)
+        except PullError as e:
+            if e.status != 404:
+                raise
+            res.photos_gone += 1  # 목록을 받은 뒤 장비가 지운 사진 — 다시 해도 없다
+            continue
         manifest.set_file(rel, r["bytes"])
         res.photos_new += 1
         res.photos_bytes += r["bytes"]
@@ -920,8 +961,8 @@ def _pull_dictionary(dev, root, major, manifest, prev_app, info, log):
         name = _disposition_name(r.headers.get("Content-Disposition")) or fallback
     finally:
         r.close()
-    if "/" in name or "\\" in name or ".." in name or not name.endswith(".md") or any(ord(c) < 32 for c in name):
-        name = fallback
+    if not _DICT_RE.match(name):
+        name = fallback  # 정해진 이름만 — 경로 · 드라이브(C:) · 대체 스트림(:)이 든 이름으로 폴더 밖에 쓰지 않게
     dest = _local(root, name)
     old = None
     if os.path.isfile(dest):
@@ -1080,15 +1121,17 @@ class WebhookListener:
                 raise ValueError("not an object")
         except (ValueError, UnicodeDecodeError):
             return h._reply(400, {"error": "bad_json"})
-        event = h.headers.get("X-Methanics-Event") or payload.get("event") or "?"
-        delivery = h.headers.get("X-Methanics-Delivery") or payload.get("delivery_id") or ""
+        # 서명은 본문만 덮는다 — 머리글(X-Methanics-Event · X-Methanics-Delivery)은 바꿔 보낼 수 있어 쓰지 않는다
+        event = payload.get("event")
+        delivery = payload.get("delivery_id")
+        if not isinstance(event, str) or not event or not isinstance(delivery, str) or not delivery:
+            return h._reply(400, {"error": "bad_json"})
         h._reply(200, {"ok": True})  # 장비는 5초 안에 2xx 를 기다린다 — 일은 뒤에서
         with self._seen_lock:
-            dup = delivery and delivery in self._seen
-            if delivery:
-                self._seen[delivery] = True
-                while len(self._seen) > 1000:
-                    self._seen.popitem(last=False)
+            dup = delivery in self._seen
+            self._seen[delivery] = True
+            while len(self._seen) > 1000:
+                self._seen.popitem(last=False)
         if dup:
             self.log("[웹훅] %s — 이미 받은 알림 (다시 보냄 · %s)" % (event, delivery))
             return
@@ -1619,8 +1662,8 @@ def _run(args, log):
         log("웹훅을 등록했습니다 — 키 「%s」 · 주소 %s · 이벤트 %s" % (j.get("key_name"), j.get("url"), ", ".join(j.get("events") or [])))
         if secret:
             log("")
-            log("서명용 비밀값 (지금 한 번만 보입니다 — 잃어버리면 register-webhook 를 다시 하세요):")
-            log("    " + secret)
+            log("서명용 비밀값 (화면에 지금 한 번만 보입니다 · --log 파일에는 쓰지 않음 — 잃어버리면 register-webhook 를 다시 하세요):")
+            log.secret("    " + secret)
             if args.secret_file:
                 with open(args.secret_file, "w", encoding="utf-8") as f:
                     f.write(secret + "\n")
@@ -1629,7 +1672,7 @@ def _run(args, log):
             log("")
             log("받기 (이 PC 에서 켜 둠):")
             log("    python methanics_pull.py listen --port %d --%s --host %s%s --key-file <키 파일> --out <받을 폴더>"
-                % (port, ("secret-file " + args.secret_file) if args.secret_file else "secret " + secret, dev.host,
+                % (port, ("secret-file " + args.secret_file) if args.secret_file else "secret <위 비밀값>", dev.host,
                    "" if dev.port == DEFAULT_PORT else " --device-port %d" % dev.port))
         if args.test:
             t = dev.json("/api/v1/webhook/test", method="POST", payload={}, retry=False)
