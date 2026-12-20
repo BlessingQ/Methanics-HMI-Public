@@ -115,7 +115,7 @@ cal_coef_tol_pct: 5        # 계수가 이 % 넘게 바뀌면 계수 유지 · C
 # 용기 잔량 · 마지막 실행 · 화면에서 넣은 설치 고도 · k 는 데이터 폴더 recovery.json — 화면 값이 아래 설정보다 먼저
 # (바꿀 때마다 mtx.db config_history 에 이전 · 이후). IOC 출력 9 OutTime 은 설치 때 250 s.
 # site_alt_m: 1900         # 설치 고도 m (−100~4,000) — 화면(설정값 「CO₂ Recovery」)에서 넣으면 그 값이 먼저 · 둘 다 없으면 Recovery 안 함 · 키르기스스탄 현장 약 1,900
-recovery_enable: true      # false 면 자동 · 수동 모두 안 하고 P1 도 읽지 않으며 화면에서도 숨김. 화면(설정 → 설정값)에서 켜고 끈 값이 먼저
+recovery_enable: false     # false 면 자동 · 수동 모두 안 하고 P1 도 읽지 않으며 화면에서도 숨김. 화면(설정 → 설정값)에서 켜고 끈 값이 먼저
 recovery_interval_d: 30    # 마지막으로 끝까지 한 Recovery 날짜에서 이 날수 뒤 — 7~90
 recovery_time: "03:00"     # 자동 실행 시각 (현지) — 여기부터 2시간 안 (조건이 안 맞으면 10분마다 다시)
 recovery_release_s: 180    # SV5 열고 방출 — 30~240 (SV5 OutTime 250 s 보다 짧게)
