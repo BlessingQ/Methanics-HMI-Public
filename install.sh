@@ -75,7 +75,7 @@ log "패키지 설치"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 # fonts-noto-cjk: 터미널 · 바탕화면의 한글 (앱 화면은 글꼴을 앱에 넣어 둠) — ARC-100 과 같음
-# ffmpeg: 방문 사진(UVC 카메라) 한 장씩. 머리 진입 포토센서는 IOC-100 입력 6 이라 GPIO 도구(gpiod)는 쓰지 않는다 (2026-11-18)
+# ffmpeg: 방문 사진(UVC 카메라) 한 장씩. 머리 진입 포토센서는 IOC-100 입력 1 이라 GPIO 도구(gpiod)는 쓰지 않는다 (2026-11-18)
 apt-get install -y -qq curl jq git ca-certificates libgtk-3-0 liblzma5 libstdc++6 libblkid1 smartmontools fonts-noto-cjk locales ffmpeg >/dev/null
 # 앱 실행 래퍼가 LANG=ko_KR.UTF-8 을 쓰므로 로캘을 만들어 둔다 (시스템 기본 언어는 바꾸지 않음)
 if ! locale -a 2>/dev/null | grep -qi '^ko_KR\.utf-\?8$'; then
@@ -205,12 +205,13 @@ polkit.addRule(function(action, subject) {
 RULES
 chmod 0644 /etc/polkit-1/rules.d/50-methanics-time.rules
 # 인터넷 스스로 복구 (앱 설정 net: · 2026-11-23) — Wi-Fi 는 붙어 있는데 인터넷이 안 되면 앱이 nmcli 로 연결 다시 걸기 · Wi-Fi 끄고 켜기 ·
-# 유선 장치 끊었다 붙이기 · Wi-Fi 절전 끄기(802-11-wireless.powersave 2). 앱은 systemd 사용자 서비스라 화면 세션 밖 → 규칙이 없으면 「권한 없음」
+# 유선 장치 끊었다 붙이기 · Wi-Fi 절전 끄기(802-11-wireless.powersave 2) · 화면의 Wi-Fi 찾기 · 연결 (v0.3.20~). 앱은 systemd 사용자 서비스라 화면 세션 밖 → 규칙이 없으면 「권한 없음」
 cat > /etc/polkit-1/rules.d/50-methanics-network.rules <<RULES
-// Methanics HMI: 앱 사용자($APP_USER)가 비밀번호 없이 네트워크 연결을 다시 걸 수 있게 (인터넷 스스로 복구 · Wi-Fi 절전 끄기). install.sh 가 만듦.
+// Methanics HMI: 앱 사용자($APP_USER)가 비밀번호 없이 네트워크 연결을 다시 걸 수 있게 (인터넷 스스로 복구 · Wi-Fi 절전 끄기 · 화면의 Wi-Fi 설정). install.sh 가 만듦.
 polkit.addRule(function(action, subject) {
   if ((action.id == "org.freedesktop.NetworkManager.network-control" ||
        action.id == "org.freedesktop.NetworkManager.enable-disable-wifi" ||
+       action.id == "org.freedesktop.NetworkManager.wifi.scan" ||
        action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
        action.id == "org.freedesktop.NetworkManager.settings.modify.own") &&
       subject.user == "$APP_USER") {
